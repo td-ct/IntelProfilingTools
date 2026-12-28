@@ -1,0 +1,42 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Enable MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Validate configuration JSON
+        run: python -m json.tool config/utmon-panther-lake.json > $null
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run core tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Install to staging prefix
+        run: cmake --install build --config Release --prefix install
+
+      - name: Smoke test installed CLI
+        run: |
+          .\install\bin\intel-profiling-tools.exe --help
+          .\install\bin\intel-profiling-tools.exe --version
+          if (-not (Test-Path .\install\bin\config\utmon-panther-lake.json)) {
+            throw "Installed config is missing"
+          }
+          if (-not (Test-Path .\install\bin\intel-profiling-tools-gui.exe)) {
+            throw "Installed GUI executable is missing"
+          }

@@ -1,0 +1,43 @@
+//==============================================================
+// Copyright (C) Intel Corporation
+//
+// SPDX-License-Identifier: MIT
+// =============================================================
+
+#ifndef _UTL_DEFINES_H_
+#define _UTL_DEFINES_H_
+
+#include <stdint.h>
+
+// Define the result type
+typedef enum ut_result_t {
+    UT_SUCCESS = 0,
+    UT_ERROR_MEMORY_ALLOCATION_FAILED = 1,
+    UT_ERROR_INVALID_PARAMETER = 2,
+    UT_NO_DEVICES_FOUND = 3,
+    UT_NO_METRIC_GROUPS_FOUND = 4,
+    UT_NO_METRICS_FOUND = 5,
+    UT_NO_EVENTS_FOUND = 6,
+    UT_ERROR_INVALID_CONFIGURATION = 7,
+    UT_ERROR_NO_CONFIGURATION = 8,
+    UT_ERROR_COLLECTION_IS_RUNNING = 9,
+    UT_ERROR_COLLECTION_NOT_RUNNING = 10,
+    UT_ERROR_COLLECTION_ALREADY_PAUSED = 11,
+    UT_ERROR_COLLECTION_NOT_PAUSED = 12,
+    UT_ERROR_NO_DATA = 13,
+    UT_ERROR_INVALID_FORMAT = 14,
+    UT_ERROR_FILE_ACCESS = 15,
+    UT_ERROR_NO_DRIVER_CONNECTION = 16,
+    UT_ERROR_LIB_HANDLE_NOT_FOUND = 17,
+    UT_ERROR_LIB_UNINITIALIZED = 18,
+    UT_ERROR_VERSION_INCOMPATIBLE = 19,
+    UT_ERROR_FUNCTION_NOT_SUPPORTED = 20,
+    UT_ERROR_CALLBACK_NOT_SET = 21,
+    UT_ERROR_NOT_ROOT = 22,
+    UT_ERROR_PROCESS_LAUNCH_FAILED = 23,
+    UT_ERROR_RECORD_TYPE_NOT_PRESENT = 24,
+    UT_ERROR_RECORD_NOT_FOUND = 25,
+    UT_ERROR_UNKNOWN = 0xFFFF
+} ut_result_t;
+
+#endif // _UTL_DEFINES_H_
