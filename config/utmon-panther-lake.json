@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "1.0.0",
+  "parameters": [
+    {
+      "name": "sampling_interval_in_ns",
+      "description": "Minimum sampling interval in nanoseconds",
+      "type": "integer",
+      "value": 1000000000,
+      "minValue": 0
+    },
+    {
+      "name": "is_continuous",
+      "description": "Collect continuously until utlStop is called",
+      "type": "boolean",
+      "value": true
+    },
+    {
+      "name": "max_detail",
+      "description": "SoCWatch: enable maximum detail collection",
+      "type": "boolean",
+      "value": true
+    },
+    {
+      "name": "device_filter",
+      "description": "XPU OS: include GPU and NPU devices",
+      "type": "string",
+      "value": "all"
+    }
+  ],
+  "capabilities": [
+    { "name": "pkg-pwr", "collector_preference": "socwatch" },
+    { "name": "soc-pwr", "collector_preference": "socwatch" },
+    { "name": "vccia-pwr", "collector_preference": "socwatch" },
+    { "name": "vccgt-pwr", "collector_preference": "socwatch" },
+    { "name": "dgfx-pwr", "collector_preference": "socwatch" },
+    { "name": "npu-pwr", "collector_preference": "socwatch" },
+    { "name": "soc-temp", "collector_preference": "socwatch" },
+    { "name": "core-temp", "collector_preference": "socwatch" },
+    { "name": "dgfx-temp", "collector_preference": "socwatch" },
+    { "name": "xpu_3d_utilization", "collector_preference": "xpu-os" },
+    { "name": "xpu_compute_utilization", "collector_preference": "xpu-os" },
+    { "name": "xpu_copy_utilization", "collector_preference": "xpu-os" },
+    { "name": "xpu_video_utilization", "collector_preference": "xpu-os" },
+    { "name": "xpu_neural_utilization", "collector_preference": "xpu-os" }
+  ]
+}
