@@ -49,7 +49,7 @@ struct UtlRuntime::Impl {
                                          win::errorMessage(GetLastError()));
             }
             binCookie = AddDllDirectory(bin.c_str());
-            if (binCookie == 0) {
+            if (binCookie == nullptr) {
                 throw std::runtime_error("AddDllDirectory failed: " +
                                          win::errorMessage(GetLastError()));
             }
@@ -114,13 +114,13 @@ struct UtlRuntime::Impl {
             FreeLibrary(library);
             library = nullptr;
         }
-        if (tracersCookie != 0) {
+        if (tracersCookie != nullptr) {
             RemoveDllDirectory(tracersCookie);
-            tracersCookie = 0;
+            tracersCookie = nullptr;
         }
-        if (binCookie != 0) {
+        if (binCookie != nullptr) {
             RemoveDllDirectory(binCookie);
-            binCookie = 0;
+            binCookie = nullptr;
         }
     }
 
@@ -278,8 +278,8 @@ struct UtlRuntime::Impl {
 
     Api api;
     HMODULE library = nullptr;
-    DWORD binCookie = 0;
-    DWORD tracersCookie = 0;
+    DLL_DIRECTORY_COOKIE binCookie = nullptr;
+    DLL_DIRECTORY_COOKIE tracersCookie = nullptr;
     utlSession* session = nullptr;
     bool running = false;
     SamplesCallback callback;

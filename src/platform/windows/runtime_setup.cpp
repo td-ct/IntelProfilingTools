@@ -139,8 +139,8 @@ void downloadFile(const std::string& url, const std::filesystem::path& destinati
     parts.dwHostNameLength = static_cast<DWORD>(hostBuffer.size());
     parts.lpszUrlPath = pathBuffer.data();
     parts.dwUrlPathLength = static_cast<DWORD>(pathBuffer.size());
-    parts.lpszExtra = extraBuffer.data();
-    parts.dwExtraLength = static_cast<DWORD>(extraBuffer.size());
+    parts.lpszExtraInfo = extraBuffer.data();
+    parts.dwExtraInfoLength = static_cast<DWORD>(extraBuffer.size());
     if (!WinHttpCrackUrl(wideUrl.c_str(), static_cast<DWORD>(wideUrl.size()), 0, &parts) ||
         parts.nScheme != INTERNET_SCHEME_HTTPS || parts.nPort != 443) {
         throw std::runtime_error("The runtime URL must use HTTPS on port 443");
@@ -164,7 +164,7 @@ void downloadFile(const std::string& url, const std::filesystem::path& destinati
     }
 
     const std::wstring path(pathBuffer.data(), parts.dwUrlPathLength);
-    const std::wstring extra(extraBuffer.data(), parts.dwExtraLength);
+    const std::wstring extra(extraBuffer.data(), parts.dwExtraInfoLength);
     const std::wstring resource = path + extra;
     InternetHandle request(WinHttpOpenRequest(connection.get(), L"GET", resource.c_str(),
                                               nullptr, WINHTTP_NO_REFERER,
