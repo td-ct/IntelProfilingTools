@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 namespace ipt {
 namespace {
@@ -71,6 +72,14 @@ MetricSample classifyMetric(MetricSample sample) {
     } else if (contains(name, "npu") && contains(name, "temp")) {
         sample.domain = Domain::npu;
         sample.kind = MetricKind::temperature;
+    } else if (name == "cpu-frequency-continuous") {
+        sample.domain = Domain::cpu;
+        sample.kind = MetricKind::frequency;
+    } else if (name == "npu-freq") {
+        sample.domain = Domain::npu;
+        sample.kind = MetricKind::frequency;
+    } else if (contains(name, "freq")) {
+        sample.kind = MetricKind::frequency;
     } else if (name == "cpu_utilization_%") {
         sample.domain = Domain::cpu;
         sample.kind = MetricKind::utilization;
@@ -95,6 +104,46 @@ std::string seriesKey(const MetricSample& sample) {
     appendKeyPart(key, sample.descriptor);
     appendKeyPart(key, sample.pid ? std::to_string(*sample.pid) : "-");
     return key;
+}
+
+namespace {
+
+bool mentions(const std::string& json, const std::string& name) {
+    return json.find('"' + name + '"') != std::string::npos;
+}
+
+bool anyOf(const std::string& json, std::initializer_list<const char*> names) {
+    for (const char* name : names) {
+        if (mentions(json, name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}
+
+SupportMap supportFromCapabilities(const std::string& capabilitiesJson) {
+    SupportMap support;
+    support.platform.temperature = mentions(capabilitiesJson, "soc-temp");
+    support.platform.power = anyOf(capabilitiesJson, {"pkg-pwr", "soc-pwr"});
+    support.cpu.temperature = mentions(capabilitiesJson, "core-temp");
+    support.cpu.power = mentions(capabilitiesJson, "vccia-pwr");
+    // CPU utilization always has the GetSystemTimes fallback.
+    support.cpu.utilization = true;
+    support.gpu.temperature = anyOf(capabilitiesJson, {"dgfx-temp", "igfx-temp", "gpu-temp"});
+    support.gpu.power = anyOf(capabilitiesJson, {"vccgt-pwr", "dgfx-pwr"});
+    support.gpu.utilization = anyOf(capabilitiesJson, {"xpu_3d_utilization",
+                                                       "xpu_compute_utilization",
+                                                       "xpu_copy_utilization",
+                                                       "xpu_video_utilization"});
+    support.npu.power = mentions(capabilitiesJson, "npu-pwr");
+    support.npu.utilization = anyOf(capabilitiesJson, {"xpu_neural_utilization",
+                                                       "xpu_compute_utilization"});
+    support.cpu.frequency = mentions(capabilitiesJson, "cpu-frequency-continuous");
+    support.npu.frequency = mentions(capabilitiesJson, "NPU-FREQ");
+    // NPU temperature stays false: no known capability name exists for it.
+    return support;
 }
 
 }

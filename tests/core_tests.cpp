@@ -70,6 +70,15 @@ void testClassification() {
     const auto threeD = ipt::classifyMetric(
         makeSample("xpu_3d_utilization", "Unknown accelerator", 20.0, 42));
     CHECK(threeD.domain == Domain::gpu);
+
+    const auto cpuFreq = ipt::classifyMetric(
+        makeSample("cpu-frequency-continuous", "Core 0", 2400.0));
+    CHECK(cpuFreq.domain == Domain::cpu);
+    CHECK(cpuFreq.kind == MetricKind::frequency);
+
+    const auto npuFreq = ipt::classifyMetric(makeSample("NPU-FREQ", "Intel NPU", 1400.0));
+    CHECK(npuFreq.domain == Domain::npu);
+    CHECK(npuFreq.kind == MetricKind::frequency);
 }
 
 void testAggregation() {
@@ -95,7 +104,10 @@ void testAggregation() {
         makeSample("xpu_copy_utilization", "Intel Arc GPU", 70.0, 1, "Copy"),
         makeSample("xpu_neural_utilization", "Intel NPU", 25.0, 3, "Neural"),
         makeSample("xpu_neural_utilization", "Intel NPU", 35.0, 4, "Neural"),
-        makeSample("xpu_neural_utilization", "Unknown accelerator", 90.0, 5, "Neural")
+        makeSample("xpu_neural_utilization", "Unknown accelerator", 90.0, 5, "Neural"),
+        makeSample("cpu-frequency-continuous", "Core 0", 2400.0),
+        makeSample("cpu-frequency-continuous", "Core 1", 4800.0),
+        makeSample("NPU-FREQ", "Intel NPU", 1400.0)
     }, start);
     aggregator.setCpuUtilization(33.0, start);
 
@@ -111,7 +123,11 @@ void testAggregation() {
     CHECK(snapshot.npu.powerW && near(*snapshot.npu.powerW, 2.0));
     CHECK(snapshot.npu.utilizationPercent && near(*snapshot.npu.utilizationPercent, 60.0));
     CHECK(!snapshot.npu.temperatureC);
-    CHECK(snapshot.metrics.size() == 17);
+    CHECK(snapshot.cpu.frequencyMHzMean && near(*snapshot.cpu.frequencyMHzMean, 3600.0));
+    CHECK(snapshot.cpu.frequencyMHzMax && near(*snapshot.cpu.frequencyMHzMax, 4800.0));
+    CHECK(snapshot.npu.frequencyMHzMean && near(*snapshot.npu.frequencyMHzMean, 1400.0));
+    CHECK(snapshot.npu.frequencyMHzMax && near(*snapshot.npu.frequencyMHzMax, 1400.0));
+    CHECK(snapshot.metrics.size() == 20);
 
     const auto expired = aggregator.snapshot(8, "later", "0.4.0",
                                               start + TelemetryAggregator::sampleTtl +
@@ -135,6 +151,150 @@ void testPlatformPowerFallbackAndAggregatePreference() {
     const auto snapshot = aggregator.snapshot(1, "now", "test", start);
     CHECK(snapshot.platform.powerW && near(*snapshot.platform.powerW, 8.0));
     CHECK(snapshot.gpu.utilizationPercent && near(*snapshot.gpu.utilizationPercent, 80.0));
+}
+
+void testPowerPrefersAggregateOverProcessSum() {
+    using ipt::TelemetryAggregator;
+    const TelemetryAggregator::TimePoint start{};
+    TelemetryAggregator aggregator;
+    aggregator.ingest({
+        makeSample("pkg-pwr", "Package 0", 10.0),
+        makeSample("pkg-pwr", "Package 0", 4.0, 1),
+        makeSample("pkg-pwr", "Package 0", 6.0, 2),
+        makeSample("vccgt-pwr", "Intel Arc GPU", 3.0, 1),
+        makeSample("vccgt-pwr", "Intel Arc GPU", 4.0, 2)
+    }, start);
+
+    const auto snapshot = aggregator.snapshot(1, "now", "test", start);
+    CHECK(snapshot.platform.powerW && near(*snapshot.platform.powerW, 10.0));
+    CHECK(snapshot.gpu.powerW && near(*snapshot.gpu.powerW, 7.0));
+}
+
+void testUnitNormalization() {
+    using ipt::TelemetryAggregator;
+    const TelemetryAggregator::TimePoint start{};
+    TelemetryAggregator aggregator;
+
+    auto milliwatt = makeSample("pkg-pwr", "Package 0", 15000.0);
+    milliwatt.unit = "mW";
+    auto celsius = makeSample("core-temp", "Core 0", 65.0);
+    celsius.unit = "C";
+    auto ratio = makeSample("xpu_compute_utilization", "Intel Arc GPU", 0.5,
+                            std::nullopt, "Compute");
+    ratio.unit = "ratio";
+    auto unknown = makeSample("vccia-pwr", "Package 0", 42.0);
+    unknown.unit = "furlongs";
+    auto intelCelsius = makeSample("soc-temp", "SoC", 45.0);
+    intelCelsius.unit = "oC";
+    aggregator.ingest({milliwatt, celsius, ratio, unknown, intelCelsius}, start);
+
+    const auto snapshot = aggregator.snapshot(1, "now", "test", start);
+    CHECK(snapshot.platform.powerW && near(*snapshot.platform.powerW, 15.0));
+    CHECK(snapshot.platform.temperatureC && near(*snapshot.platform.temperatureC, 45.0));
+    CHECK(snapshot.cpu.temperatureC && near(*snapshot.cpu.temperatureC, 65.0));
+    CHECK(snapshot.gpu.utilizationPercent && near(*snapshot.gpu.utilizationPercent, 50.0));
+    CHECK(snapshot.cpu.powerW && near(*snapshot.cpu.powerW, 42.0));
+    bool warned = false;
+    for (const auto& warning : snapshot.warnings) {
+        if (warning.find("furlongs") != std::string::npos) {
+            warned = true;
+        }
+    }
+    CHECK(warned);
+
+    const auto again = aggregator.snapshot(2, "now", "test", start);
+    CHECK(again.warnings.empty());
+}
+
+void testSupportFromCapabilities() {
+    const std::string json = R"({
+        "capabilities": [
+            {"name": "soc-temp"},
+            {"name": "core-temp"},
+            {"name": "vccia-pwr"},
+            {"name": "npu-pwr"},
+            {"name": "xpu_neural_utilization"},
+            {"name": "cpu-frequency-continuous"},
+            {"name": "NPU-FREQ"}
+        ]
+    })";
+    const auto support = ipt::supportFromCapabilities(json);
+    CHECK(support.platform.temperature);
+    CHECK(!support.platform.power);
+    CHECK(!support.platform.utilization);
+    CHECK(!support.platform.frequency);
+    CHECK(support.cpu.temperature);
+    CHECK(support.cpu.power);
+    CHECK(support.cpu.utilization);
+    CHECK(support.cpu.frequency);
+    CHECK(!support.gpu.temperature);
+    CHECK(!support.gpu.power);
+    CHECK(!support.gpu.utilization);
+    CHECK(!support.gpu.frequency);
+    CHECK(!support.npu.temperature);
+    CHECK(support.npu.power);
+    CHECK(support.npu.utilization);
+    CHECK(support.npu.frequency);
+
+    const auto empty = ipt::supportFromCapabilities("{}");
+    CHECK(!empty.platform.temperature);
+    CHECK(!empty.cpu.power);
+    CHECK(!empty.gpu.utilization);
+    CHECK(!empty.npu.utilization);
+    CHECK(!empty.cpu.frequency);
+    CHECK(!empty.npu.frequency);
+    CHECK(empty.cpu.utilization);
+}
+
+void testAverageWindow() {
+    using ipt::TelemetryAggregator;
+    const TelemetryAggregator::TimePoint start{};
+
+    TelemetryAggregator wide;
+    wide.setAverageWindow(std::chrono::seconds(5));
+    wide.ingest({makeSample("pkg-pwr", "Package 0", 10.0)}, start);
+    wide.ingest({makeSample("pkg-pwr", "Package 0", 20.0)}, start + std::chrono::seconds(2));
+    const auto averaged = wide.snapshot(1, "now", "test", start + std::chrono::seconds(3));
+    CHECK(averaged.platform.powerW && near(*averaged.platform.powerW, 15.0));
+
+    TelemetryAggregator narrow;
+    narrow.setAverageWindow(std::chrono::seconds(1));
+    narrow.ingest({makeSample("pkg-pwr", "Package 0", 10.0)}, start);
+    narrow.ingest({makeSample("pkg-pwr", "Package 0", 20.0)}, start + std::chrono::seconds(2));
+    const auto latest = narrow.snapshot(1, "now", "test", start + std::chrono::seconds(3));
+    CHECK(latest.platform.powerW && near(*latest.platform.powerW, 20.0));
+}
+
+void testCumulativeEnergyAndUtilization() {
+    using ipt::TelemetryAggregator;
+    const TelemetryAggregator::TimePoint start{};
+    TelemetryAggregator aggregator;
+    aggregator.setAverageWindow(std::chrono::seconds(1));
+    const auto neural = [](double value) {
+        return makeSample("xpu_neural_utilization", "Intel NPU", value, std::nullopt, "Neural");
+    };
+
+    aggregator.ingest({makeSample("pkg-pwr", "Package 0", 10.0), neural(50.0)}, start);
+    const auto first = aggregator.snapshot(1, "t0", "test", start);
+    CHECK(first.platform.powerW && near(*first.platform.powerW, 10.0));
+    CHECK(first.platform.energyWh && near(*first.platform.energyWh, 0.0));
+    CHECK(!first.npu.utilizationSinceStartPercent);
+
+    aggregator.ingest({makeSample("pkg-pwr", "Package 0", 10.0), neural(50.0)},
+                      start + std::chrono::seconds(10));
+    const auto second = aggregator.snapshot(2, "t10", "test", start + std::chrono::seconds(10));
+    CHECK(second.platform.energyWh &&
+          near(*second.platform.energyWh, 10.0 * 10.0 / 3600.0));
+    CHECK(second.npu.utilizationSinceStartPercent &&
+          near(*second.npu.utilizationSinceStartPercent, 50.0));
+
+    aggregator.ingest({makeSample("pkg-pwr", "Package 0", 20.0), neural(100.0)},
+                      start + std::chrono::seconds(20));
+    const auto third = aggregator.snapshot(3, "t20", "test", start + std::chrono::seconds(20));
+    const double expectedEnergy = 10.0 * 10.0 / 3600.0 + 15.0 * 10.0 / 3600.0;
+    CHECK(third.platform.energyWh && near(*third.platform.energyWh, expectedEnergy));
+    CHECK(third.npu.utilizationSinceStartPercent &&
+          near(*third.npu.utilizationSinceStartPercent, 75.0));
 }
 
 void testUtilizationIsClamped() {
@@ -176,6 +336,9 @@ void testJson() {
     snapshot.timestampUtc = "2026-01-02T03:04:05Z";
     snapshot.runtimeVersion = "0.4.0";
     snapshot.cpu.powerW = 12.5;
+    snapshot.cpu.supported.power = true;
+    snapshot.cpu.frequencyMHzMean = 3600.0;
+    snapshot.cpu.frequencyMHzMax = 4800.0;
     snapshot.gpu.utilizationPercent = std::numeric_limits<double>::quiet_NaN();
     snapshot.warnings.push_back("line\n\"quoted\"");
     auto metric = makeSample("core-temp", "Core \"0\"", 61.0);
@@ -187,6 +350,9 @@ void testJson() {
     const std::string json = ipt::snapshotToJson(snapshot);
     CHECK(json.find("\"schemaVersion\":\"1.0\"") != std::string::npos);
     CHECK(json.find("\"powerW\":12.5") != std::string::npos);
+    CHECK(json.find("\"powerWSupported\":true") != std::string::npos);
+    CHECK(json.find("\"frequencyMHzMean\":3600") != std::string::npos);
+    CHECK(json.find("\"frequencyMHzMax\":4800") != std::string::npos);
     CHECK(json.find("\"utilizationPercent\":null") != std::string::npos);
     CHECK(json.find("Core \\\"0\\\"") != std::string::npos);
     CHECK(json.find("line\\n\\\"quoted\\\"") != std::string::npos);
@@ -200,8 +366,16 @@ void testOptions() {
 
     const auto defaults = ipt::parseOptions({});
     CHECK(defaults.options.has_value());
-    CHECK(defaults.options->command == Command::monitor);
+    CHECK(defaults.options->command == Command::menu);
     CHECK(defaults.options->intervalMs == 1000);
+
+    const auto implicitMonitor = ipt::parseOptions({"--once"});
+    CHECK(implicitMonitor.options.has_value());
+    CHECK(implicitMonitor.options->command == Command::monitor);
+
+    const auto menu = ipt::parseOptions({"menu"});
+    CHECK(menu.options.has_value());
+    CHECK(menu.options->command == Command::menu);
 
     const auto monitor = ipt::parseOptions({
         "monitor", "--interval-ms", "500", "--duration-sec", "10", "--format", "json",
@@ -225,6 +399,11 @@ void testOptions() {
     CHECK(!ipt::parseOptions({"monitor", "--no-pipe", "--pipe", "x"}).options);
     CHECK(!ipt::parseOptions({"setup", "--once"}).options);
     CHECK(!ipt::parseOptions({"monitor", "--format", "xml"}).options);
+    CHECK(!ipt::parseOptions({"monitor", "--avg-window-sec", "0"}).options);
+    CHECK(!ipt::parseOptions({"monitor", "--avg-window-sec", "3601"}).options);
+    const auto windowed = ipt::parseOptions({"monitor", "--avg-window-sec", "30"});
+    CHECK(windowed.options.has_value());
+    CHECK(windowed.options->avgWindowSec == 30);
     CHECK(ipt::usage().find("capabilities") != std::string::npos);
 }
 
@@ -240,6 +419,11 @@ int main() {
     run("classification", testClassification);
     run("aggregation", testAggregation);
     run("platform fallback and aggregate preference", testPlatformPowerFallbackAndAggregatePreference);
+    run("power aggregate preference", testPowerPrefersAggregateOverProcessSum);
+    run("unit normalization", testUnitNormalization);
+    run("support from capabilities", testSupportFromCapabilities);
+    run("average window", testAverageWindow);
+    run("cumulative energy and utilization", testCumulativeEnergyAndUtilization);
     run("utilization clamp", testUtilizationIsClamped);
     run("expired series pruning", testExpiredSeriesArePruned);
     run("json", testJson);

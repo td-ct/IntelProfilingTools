@@ -5,11 +5,15 @@
 #include "platform/windows/windows_system.h"
 #include "telemetry/aggregator.h"
 #include "telemetry/json.h"
+#include "telemetry/metric_mapper.h"
 
 #include <windows.h>
+#include <conio.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
@@ -60,35 +64,75 @@ std::string readTextFile(const std::filesystem::path& path) {
     return contents.str();
 }
 
-std::string displayValue(const std::optional<double>& value) {
+std::string displayValue(const std::optional<double>& value, bool supported,
+                         bool& starUsed, int precision = 1) {
     if (!value) {
+        if (supported) {
+            starUsed = true;
+            return "0.0*";
+        }
         return "n/a";
     }
     std::ostringstream output;
-    output << std::fixed << std::setprecision(1) << *value;
+    output << std::fixed << std::setprecision(precision) << *value;
+    return output.str();
+}
+
+std::string displayFrequency(const std::optional<double>& mean,
+                             const std::optional<double>& maximum, bool supported,
+                             bool& starUsed) {
+    if (!mean || !maximum) {
+        if (supported) {
+            starUsed = true;
+            return "0.0*";
+        }
+        return "n/a";
+    }
+    std::ostringstream output;
+    output << std::fixed << std::setprecision(0) << *mean << '/' << *maximum;
     return output.str();
 }
 
 void appendRow(std::ostringstream& output, const std::string& name,
-               const ipt::DomainSummary& summary) {
-    output << std::left << std::setw(12) << name << std::right << std::setw(18)
-           << displayValue(summary.temperatureC) << std::setw(14)
-           << displayValue(summary.powerW) << std::setw(18)
-           << displayValue(summary.utilizationPercent) << '\n';
+               const ipt::DomainSummary& summary, bool& starUsed) {
+    output << std::left << std::setw(12) << name
+           << std::right << std::setw(9)
+           << displayValue(summary.temperatureC, summary.supported.temperature, starUsed)
+           << std::setw(8)
+           << displayValue(summary.powerW, summary.supported.power, starUsed)
+           << std::setw(12)
+           << displayValue(summary.energyWh, summary.supported.power, starUsed, 3)
+           << std::setw(8)
+           << displayValue(summary.utilizationPercent, summary.supported.utilization, starUsed)
+           << std::setw(15)
+           << displayValue(summary.utilizationSinceStartPercent,
+                           summary.supported.utilization, starUsed)
+           << std::setw(11)
+           << displayFrequency(summary.frequencyMHzMean, summary.frequencyMHzMax,
+                               summary.supported.frequency, starUsed)
+           << '\n';
 }
 
 std::string renderTable(const ipt::Snapshot& snapshot) {
     std::ostringstream output;
     output << "Intel Profiling Tools | " << snapshot.timestampUtc << " | sequence "
            << snapshot.sequence << "\n\n";
-    output << std::left << std::setw(12) << "Domain" << std::right << std::setw(18)
-           << "Temp [C]" << std::setw(14) << "Power [W]" << std::setw(18)
-           << "Utilization [%]" << '\n';
-    output << std::string(62, '-') << '\n';
-    appendRow(output, "platform", snapshot.platform);
-    appendRow(output, "cpu", snapshot.cpu);
-    appendRow(output, "gpu", snapshot.gpu);
-    appendRow(output, "npu", snapshot.npu);
+    output << std::left << std::setw(12) << "Domain"
+           << std::right << std::setw(9) << "Temp [C]"
+           << std::setw(8) << "Pwr [W]"
+           << std::setw(12) << "Energy [Wh]"
+           << std::setw(8) << "Util [%]"
+           << std::setw(15) << "Util start [%]"
+           << std::setw(11) << "Freq [MHz]" << '\n';
+    output << std::string(75, '-') << '\n';
+    bool starUsed = false;
+    appendRow(output, "platform", snapshot.platform, starUsed);
+    appendRow(output, "cpu", snapshot.cpu, starUsed);
+    appendRow(output, "gpu", snapshot.gpu, starUsed);
+    appendRow(output, "npu", snapshot.npu, starUsed);
+    if (starUsed) {
+        output << "* supported, currently no sample\n";
+    }
     for (const auto& warning : snapshot.warnings) {
         output << "Warning: " << warning << '\n';
     }
@@ -224,6 +268,63 @@ int runCapabilities(const ipt::Options& options) {
     return 0;
 }
 
+bool consoleInputAvailable() {
+    const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    if (input == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    DWORD mode = 0;
+    return GetConsoleMode(input, &mode) != 0;
+}
+
+// Returns the pressed key as lowercase character, 27 for ESC, or 'q' on EOF.
+// Falls back to line-based reading when stdin is redirected.
+int readKey() {
+    if (!consoleInputAvailable()) {
+        std::string line;
+        if (!std::getline(std::cin, line)) {
+            return 'q';
+        }
+        for (const char c : line) {
+            if (!std::isspace(static_cast<unsigned char>(c))) {
+                return std::tolower(static_cast<unsigned char>(c));
+            }
+        }
+        return 0;
+    }
+    const int key = _getch();
+    if (key == 0 || key == 0xE0) {
+        if (_kbhit()) {
+            _getch(); // discard the extended code of special keys
+        }
+        return 0;
+    }
+    if (key == 27) {
+        return 27;
+    }
+    return std::tolower(key);
+}
+
+// Non-blocking check for Q/ESC while the live display is running.
+bool quitKeyPressed() {
+    if (!consoleInputAvailable()) {
+        return false;
+    }
+    while (_kbhit()) {
+        const int key = _getch();
+        if (key == 0 || key == 0xE0) {
+            if (_kbhit()) {
+                _getch();
+            }
+            continue;
+        }
+        if (key == 27 || key == 'q' || key == 'Q' || key == '0') {
+            return true;
+        }
+    }
+    return false;
+}
+
 int runMonitor(const ipt::Options& options) {
     requireAdministrator();
     const auto runtimeDir = ipt::win::resolveRuntimeDir(options);
@@ -235,6 +336,7 @@ int runMonitor(const ipt::Options& options) {
     ipt::UtlRuntime runtime(runtimeDir);
     const std::string runtimeVersion = runtime.version();
     ipt::TelemetryAggregator aggregator;
+    aggregator.setAverageWindow(std::chrono::seconds(options.avgWindowSec));
     ipt::win::CpuUtilizationMonitor cpuMonitor;
     cpuMonitor.sample();
 
@@ -274,10 +376,23 @@ int runMonitor(const ipt::Options& options) {
     std::uint64_t sequence = 0;
     std::vector<std::string> additionalWarnings;
     std::string previousPipeError;
+    ipt::SupportMap support;
+    try {
+        support = ipt::supportFromCapabilities(runtime.capabilities());
+    } catch (const std::exception& error) {
+        additionalWarnings.push_back(std::string("Capabilities query failed: ") + error.what());
+    }
     const auto publish = [&] {
         auto snapshot = aggregator.snapshot(++sequence, ipt::win::utcNow(), runtimeVersion);
+        // Supported-flags (and thus the 0.0* display) only once data is actually flowing.
+        if (!snapshot.metrics.empty()) {
+            snapshot.platform.supported = support.platform;
+            snapshot.cpu.supported = support.cpu;
+            snapshot.gpu.supported = support.gpu;
+            snapshot.npu.supported = support.npu;
+        }
         auto warnings = runtime.drainWarnings();
-        snapshot.warnings = std::move(warnings);
+        snapshot.warnings.insert(snapshot.warnings.end(), warnings.begin(), warnings.end());
         snapshot.warnings.insert(snapshot.warnings.end(), additionalWarnings.begin(),
                                  additionalWarnings.end());
         additionalWarnings.clear();
@@ -313,7 +428,12 @@ int runMonitor(const ipt::Options& options) {
         if (options.once) {
             const auto deadline = started + std::chrono::seconds(15);
             bool received = false;
+            bool quitByKey = false;
             while (!stopRequested && std::chrono::steady_clock::now() < deadline) {
+                if (quitKeyPressed()) {
+                    quitByKey = true;
+                    break;
+                }
                 std::unique_lock lock(sampleMutex);
                 received = sampleCv.wait_for(lock, std::chrono::milliseconds(100), [&] {
                     return hasSamples;
@@ -322,7 +442,7 @@ int runMonitor(const ipt::Options& options) {
                     break;
                 }
             }
-            if (!received) {
+            if (!received && !quitByKey) {
                 additionalWarnings.push_back(
                     "No telemetry samples received within 15 seconds; check drivers and capabilities");
                 result = 4;
@@ -330,9 +450,29 @@ int runMonitor(const ipt::Options& options) {
             aggregator.setCpuUtilization(cpuMonitor.sample());
             publish();
         } else {
-            auto nextPublish = started + std::chrono::milliseconds(options.intervalMs);
+            // Warm-up: wait for the first samples before rendering the first table.
+            if (options.format == "table") {
+                std::cout << "Waiting for first telemetry samples (max 15 s, Q/ESC/0 to cancel)...\n"
+                          << std::flush;
+            }
+            const auto warmupDeadline = started + std::chrono::seconds(15);
+            while (!stopRequested && std::chrono::steady_clock::now() < warmupDeadline) {
+                if (quitKeyPressed()) {
+                    stopRequested = true;
+                    break;
+                }
+                std::unique_lock lock(sampleMutex);
+                if (sampleCv.wait_for(lock, std::chrono::milliseconds(100),
+                                      [&] { return hasSamples; })) {
+                    break;
+                }
+            }
+            auto nextPublish = std::chrono::steady_clock::now();
             bool missingWarningAdded = false;
             while (!stopRequested) {
+                if (quitKeyPressed()) {
+                    break;
+                }
                 const auto now = std::chrono::steady_clock::now();
                 if (options.durationSec != 0 &&
                     now - started >= std::chrono::seconds(options.durationSec)) {
@@ -351,7 +491,7 @@ int runMonitor(const ipt::Options& options) {
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
-            if (sequence == 0) {
+            if (sequence == 0 && !stopRequested) {
                 aggregator.setCpuUtilization(cpuMonitor.sample());
                 publish();
             }
@@ -367,6 +507,106 @@ int runMonitor(const ipt::Options& options) {
     return result;
 }
 
+void runEnablerMenu() {
+    for (;;) {
+        std::cout << "\nEnabler\n\n"
+                  << "[I] Install Intel Unified Telemetry runtime\n"
+                  << "[S] System check (doctor)\n"
+                  << "[C] Capabilities (available metrics)\n"
+                  << "[B]/[Esc]/[0] Back\n\n"
+                  << "Selection: " << std::flush;
+        switch (readKey()) {
+            case 'i': {
+                std::cout << "The download requires accepting Intel's privacy notice and terms.\n"
+                          << "Continue? [y/n] " << std::flush;
+                if (readKey() != 'y') {
+                    std::cout << "Installation cancelled.\n";
+                    break;
+                }
+                ipt::Options options;
+                options.command = ipt::Command::setup;
+                options.acceptTerms = true;
+                std::cout << '\n';
+                runSetup(options);
+                break;
+            }
+            case 's': {
+                ipt::Options options;
+                options.command = ipt::Command::doctor;
+                std::cout << '\n';
+                runDoctor(options);
+                break;
+            }
+            case 'c': {
+                ipt::Options options;
+                options.command = ipt::Command::capabilities;
+                std::cout << '\n';
+                runCapabilities(options);
+                break;
+            }
+            case 'b':
+            case 'q':
+            case '0':
+            case 27:
+                return;
+            default:
+                std::cout << "Unknown selection.\n";
+                break;
+        }
+    }
+}
+
+int runMenu() {
+    if (!ipt::win::isElevated()) {
+        std::cout << "Note: this terminal is not elevated; Display and Capabilities "
+                     "require an Administrator terminal.\n";
+    }
+    std::uint32_t avgWindowSec = 5;
+    static constexpr std::array<std::uint32_t, 5> windowPresets{1, 5, 15, 60, 300};
+    for (;;) {
+        std::cout << "\nIntel Profiling Tools " << IPTO_VERSION << "\n\n"
+                  << "[E] Enabler  - install or check the Intel Unified Telemetry runtime\n"
+                  << "[D] Display  - show live telemetry\n"
+                  << "[A] Avg window: " << avgWindowSec << "s (cycle 1/5/15/60/300)\n"
+                  << "[Q]/[Esc]/[0] Quit\n\n"
+                  << "Selection: " << std::flush;
+        try {
+            switch (readKey()) {
+                case 'e':
+                    runEnablerMenu();
+                    break;
+                case 'a': {
+                    std::size_t index = 0;
+                    for (std::size_t i = 0; i < windowPresets.size(); ++i) {
+                        if (windowPresets[i] == avgWindowSec) {
+                            index = i;
+                            break;
+                        }
+                    }
+                    avgWindowSec = windowPresets[(index + 1) % windowPresets.size()];
+                    break;
+                }
+                case 'd': {
+                    ipt::Options options;
+                    options.command = ipt::Command::monitor;
+                    options.avgWindowSec = avgWindowSec;
+                    std::cout << "\nLive telemetry - press Q, ESC or 0 to return to the menu.\n\n";
+                    runMonitor(options);
+                    break;
+                }
+                case 'q':
+                case '0':
+                case 27:
+                    return 0;
+                default:
+                    std::cout << "Unknown selection.\n";
+                    break;
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "Error: " << error.what() << '\n';
+        }
+    }
+}
 }
 
 int wmain(int argc, wchar_t** argv) {
@@ -385,6 +625,8 @@ int wmain(int argc, wchar_t** argv) {
         }
         const auto& options = *parsed.options;
         switch (options.command) {
+            case ipt::Command::menu:
+                return runMenu();
             case ipt::Command::help:
                 std::cout << ipt::usage();
                 return 0;

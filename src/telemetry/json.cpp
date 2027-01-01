@@ -45,6 +45,19 @@ void appendDomain(std::ostringstream& output, const DomainSummary& domain) {
     appendOptionalNumber(output, domain.powerW);
     output << ",\"utilizationPercent\":";
     appendOptionalNumber(output, domain.utilizationPercent);
+    output << ",\"energyWh\":";
+    appendOptionalNumber(output, domain.energyWh);
+    output << ",\"utilizationSinceStartPercent\":";
+    appendOptionalNumber(output, domain.utilizationSinceStartPercent);
+    output << ",\"frequencyMHzMean\":";
+    appendOptionalNumber(output, domain.frequencyMHzMean);
+    output << ",\"frequencyMHzMax\":";
+    appendOptionalNumber(output, domain.frequencyMHzMax);
+    output << ",\"temperatureCSupported\":" << (domain.supported.temperature ? "true" : "false");
+    output << ",\"powerWSupported\":" << (domain.supported.power ? "true" : "false");
+    output << ",\"utilizationPercentSupported\":"
+           << (domain.supported.utilization ? "true" : "false");
+    output << ",\"frequencyMHzSupported\":" << (domain.supported.frequency ? "true" : "false");
     output << '}';
 }
 

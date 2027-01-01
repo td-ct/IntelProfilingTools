@@ -13,6 +13,7 @@ ParseResult failure(std::string message) {
 
 std::string commandName(Command command) {
     switch (command) {
+        case Command::menu: return "menu";
         case Command::monitor: return "monitor";
         case Command::setup: return "setup";
         case Command::doctor: return "doctor";
@@ -24,6 +25,7 @@ std::string commandName(Command command) {
 }
 
 std::optional<Command> parseCommand(const std::string& value) {
+    if (value == "menu") return Command::menu;
     if (value == "monitor") return Command::monitor;
     if (value == "setup") return Command::setup;
     if (value == "doctor") return Command::doctor;
@@ -56,6 +58,9 @@ ParseResult parseOptions(const std::vector<std::string>& arguments) {
         }
         options.command = *command;
         index = 1;
+    } else if (!arguments.empty()) {
+        // Options without an explicit command keep the monitor default.
+        options.command = Command::monitor;
     }
 
     std::set<std::string> seen;
@@ -91,7 +96,8 @@ ParseResult parseOptions(const std::vector<std::string>& arguments) {
             seen.insert(argument);
         } else if (argument == "--runtime-dir" || argument == "--config" ||
                    argument == "--interval-ms" || argument == "--duration-sec" ||
-                   argument == "--format" || argument == "--output" || argument == "--pipe") {
+                   argument == "--avg-window-sec" || argument == "--format" ||
+                   argument == "--output" || argument == "--pipe") {
             const auto value = valueFor(argument);
             if (!value) {
                 return failure("Missing value for " + argument);
@@ -119,6 +125,12 @@ ParseResult parseOptions(const std::vector<std::string>& arguments) {
                     return failure("--duration-sec must be between 0 and 86400");
                 }
                 options.durationSec = *parsed;
+            } else if (argument == "--avg-window-sec") {
+                const auto parsed = parseUint(*value);
+                if (!parsed || *parsed < 1 || *parsed > 3600) {
+                    return failure("--avg-window-sec must be between 1 and 3600");
+                }
+                options.avgWindowSec = *parsed;
             }
         } else {
             return failure("Unknown option: " + argument);
@@ -127,9 +139,12 @@ ParseResult parseOptions(const std::vector<std::string>& arguments) {
 
     std::set<std::string> allowed;
     switch (options.command) {
+        case Command::menu:
+            break;
         case Command::monitor:
             allowed = {"--runtime-dir", "--config", "--interval-ms", "--duration-sec",
-                       "--format", "--output", "--pipe", "--once", "--no-pipe"};
+                       "--avg-window-sec", "--format", "--output", "--pipe", "--once",
+                       "--no-pipe"};
             break;
         case Command::setup:
             allowed = {"--runtime-dir", "--accept-terms", "--force", "--format"};
@@ -170,6 +185,7 @@ std::string usage() {
     return R"(Intel Profiling Tools for Windows 11 x64
 
 Usage:
+  intel-profiling-tools            Interactive menu (Enabler, Display)
   intel-profiling-tools [monitor] [options]
   intel-profiling-tools setup --accept-terms [--runtime-dir PATH] [--force]
   intel-profiling-tools doctor [--runtime-dir PATH] [--format table|json]
@@ -180,11 +196,14 @@ Monitor options:
   --config PATH          Custom UTL JSON configuration
   --interval-ms N        Display/export interval, 100..60000 (default: 1000)
   --duration-sec N       Stop after N seconds; 0 runs until Ctrl+C
+  --avg-window-sec N     Averaging window for displayed values, 1..3600 (default: 5)
   --once                 Publish one snapshot after the first samples
   --format table|json    Live table or JSON Lines on stdout (default: table)
   --output PATH          Also append JSON Lines to PATH
   --pipe NAME            Local pipe name (default: \\.\pipe\IntelProfilingTools\telemetry)
   --no-pipe              Disable the named-pipe server
+
+Live display: press Q, ESC, 0 or Ctrl+C to stop.
 
 Setup options:
   --accept-terms         Accept Intel's download privacy notice and terms

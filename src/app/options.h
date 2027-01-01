@@ -9,6 +9,7 @@
 namespace ipt {
 
 enum class Command {
+    menu,
     monitor,
     setup,
     doctor,
@@ -18,7 +19,7 @@ enum class Command {
 };
 
 struct Options {
-    Command command = Command::monitor;
+    Command command = Command::menu;
     std::filesystem::path runtimeDir;
     std::filesystem::path configPath;
     std::filesystem::path outputPath;
@@ -26,6 +27,7 @@ struct Options {
     std::string pipeName = R"(\\.\pipe\IntelProfilingTools\telemetry)";
     std::uint32_t intervalMs = 1000;
     std::uint32_t durationSec = 0;
+    std::uint32_t avgWindowSec = 5;
     bool once = false;
     bool acceptTerms = false;
     bool force = false;

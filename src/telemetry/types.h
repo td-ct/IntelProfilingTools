@@ -19,6 +19,7 @@ enum class MetricKind {
     power,
     temperature,
     utilization,
+    frequency,
     other
 };
 
@@ -38,6 +39,7 @@ constexpr const char* toString(MetricKind kind) {
         case MetricKind::power: return "power";
         case MetricKind::temperature: return "temperature";
         case MetricKind::utilization: return "utilization";
+        case MetricKind::frequency: return "frequency";
         case MetricKind::other: return "other";
     }
     return "other";
@@ -57,10 +59,29 @@ struct MetricSample {
     MetricKind kind = MetricKind::other;
 };
 
+struct DomainSupport {
+    bool temperature = false;
+    bool power = false;
+    bool utilization = false;
+    bool frequency = false;
+};
+
+struct SupportMap {
+    DomainSupport platform;
+    DomainSupport cpu;
+    DomainSupport gpu;
+    DomainSupport npu;
+};
+
 struct DomainSummary {
     std::optional<double> temperatureC;
     std::optional<double> powerW;
     std::optional<double> utilizationPercent;
+    std::optional<double> energyWh;
+    std::optional<double> utilizationSinceStartPercent;
+    std::optional<double> frequencyMHzMean;
+    std::optional<double> frequencyMHzMax;
+    DomainSupport supported;
 };
 
 struct Snapshot {
