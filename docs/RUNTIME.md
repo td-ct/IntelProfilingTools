@@ -65,8 +65,9 @@ Treiber werden nicht still ersetzt, deaktiviert oder deinstalliert. Unter Window
 Die Standarddatei `config/utmon-panther-lake.json` fordert folgende Daten an:
 
 - `pkg-pwr`, `soc-pwr`, `vccia-pwr`, `vccgt-pwr`, `dgfx-pwr`, `npu-pwr`
-- `soc-temp`, `core-temp`, `dgfx-temp`
+- `soc-temp`, `core-temp`, `dgfx-temp`, `igfx-temp`, `gpu-temp`
 - `xpu_3d_utilization`, `xpu_compute_utilization`, `xpu_copy_utilization`, `xpu_video_utilization`, `xpu_neural_utilization`
+- `cpu-frequency-continuous` (socwatch), `NPU-FREQ` (level-zero)
 - `is_continuous: true`, `device_filter: all`, ein Mindestintervall von einer Sekunde
 
 Die mitgelieferten `utmon-low/medium/high`-Presets enthalten keine Temperatur-Capabilities. Die eigene Konfiguration ergänzt sie deshalb. Nicht angebotene Capabilities können von UTL übersprungen werden; fehlende Daten erscheinen als `null`.

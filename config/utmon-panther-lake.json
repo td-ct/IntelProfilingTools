@@ -37,10 +37,14 @@
     { "name": "soc-temp", "collector_preference": "socwatch" },
     { "name": "core-temp", "collector_preference": "socwatch" },
     { "name": "dgfx-temp", "collector_preference": "socwatch" },
+    { "name": "igfx-temp", "collector_preference": "socwatch" },
+    { "name": "gpu-temp", "collector_preference": "socwatch" },
     { "name": "xpu_3d_utilization", "collector_preference": "xpu-os" },
     { "name": "xpu_compute_utilization", "collector_preference": "xpu-os" },
     { "name": "xpu_copy_utilization", "collector_preference": "xpu-os" },
     { "name": "xpu_video_utilization", "collector_preference": "xpu-os" },
-    { "name": "xpu_neural_utilization", "collector_preference": "xpu-os" }
+    { "name": "xpu_neural_utilization", "collector_preference": "xpu-os" },
+    { "name": "cpu-frequency-continuous", "collector_preference": "socwatch" },
+    { "name": "NPU-FREQ", "collector_preference": "level-zero" }
   ]
 }

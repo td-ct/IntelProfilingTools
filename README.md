@@ -14,7 +14,7 @@ Native C++-Werkzeuge für Windows 11 x64 zur getrennten Live-Darstellung von Int
 - `doctor` für Voraussetzungen und Komponenten, `capabilities` für die tatsächlich verfügbaren Messgrößen
 - Eigene Panther-Lake-Konfiguration statt der eingeschränkten `utmon`-Presets
 
-Nicht vorhandene oder nicht freigegebene Sensoren werden als `n/a` beziehungsweise JSON `null` ausgegeben. Es werden keine Werte geschätzt.
+Nicht vorhandene oder nicht freigegebene Sensoren werden als `n/a` beziehungsweise JSON `null` ausgegeben. Es werden keine Werte geschätzt. Unterstützt das System eine Metrik laut `utlGetCapabilities`, liefert aber aktuell kein Sample (z. B. NPU-Utilization im Idle), zeigt die Tabelle `0.0*` mit Legende; im JSON bleibt der Wert `null` und ein `supported`-Flag markiert die Unterstütztung.
 
 ## Voraussetzungen
 
@@ -81,6 +81,7 @@ Wichtige Monitor-Optionen:
 |---|---|
 | `--interval-ms N` | Anzeige- und Exportintervall von 100 bis 60000 ms, Standard 1000 ms |
 | `--duration-sec N` | Nach N Sekunden beenden; 0 läuft bis Ctrl+C |
+| `--avg-window-sec N` | Mittelungsfenster für die angezeigten Werte in Sekunden, 1 bis 3600, Standard 5 |
 | `--once` | Einen Snapshot nach den ersten Messwerten ausgeben, Timeout 15 s |
 | `--format table\|json` | Live-Tabelle oder JSON Lines auf stdout |
 | `--output PATH` | Zusätzlich jede Publication als JSON Line an eine Datei anhängen |
@@ -103,6 +104,19 @@ Beispiele:
 ```
 
 Die vollständige Hilfe ist über `--help` verfügbar.
+
+## Interaktives Menü
+
+Ohne Argumente gestartet (`intel-profiling-tools.exe`) zeigt die CLI ein Menü statt direkt zu messen:
+
+- `E` – Enabler: Intel-Runtime installieren (mit Rückfrage zu Intels Terms), Systemcheck (`doctor`) und verfügbarer Messgrößen (`capabilities`)
+- `D` – Display: Live-Telemetrie wie `monitor` (Admin-Terminal erforderlich; `Q`, ESC oder Ctrl+C führen zurück ins Menü)
+- `A` – Mittelungsfenster umschalten (1/5/15/60/300 s, Standard 5 s)
+- `Q`/`Esc`/`0` – Beenden
+
+Die Menüs reagieren auf einzelnen Tastendruck ohne Enter. In allen Menüs gilt einheitlich: `0` oder ESC = zurück beziehungsweise beenden.
+
+Die Kommandozeile bleibt unverändert nutzbar; `intel-profiling-tools [monitor] [options]` verhält sich wie bisher. Hinweis: In einem erhöhten Terminal gilt `%LOCALAPPDATA%` des administrativen Kontos, `setup` installiert die Runtime dann unter dessen Profil.
 
 ## Win32-Live-GUI
 
@@ -129,15 +143,25 @@ CLI und GUI verwenden standardmäßig denselben Pipe-Namen. Für einen parallele
 
 Für GPU/NPU wird pro Device, Metric und Engine-Deskriptor zunächst über die Prozesse summiert. Anschließend bestimmt das Maximum über die verschiedenen Engines die Domain-Anzeige. So werden 3D, Compute, Copy, Video und Neural nicht fälschlich zu einem Gesamtwert über 100 % addiert. Ein bereits aggregierter Datensatz ohne PID hat Vorrang vor der Prozesssumme.
 
+Leistungswerte folgen derselben Gruppenlogik: Aggregat hat Vorrang vor der Prozesssumme (keine Doppelzählung), über Devices und Rails wird summiert. Die Domain-Anzeige normalisiert dabei die von UTL gemeldete Einheit (z. B. `mW` → W, `ratio` → %); unbekannte Einheiten werden unverändert übernommen und einmalig als Warning gemeldet. Die Rohmetriken im JSON-Export bleiben mit Originalwert und Originaleinheit erhalten.
+
+Beim Start von `monitor` (CLI und GUI) wird einmalig `utlGetCapabilities` abgefragt. Die CLI wartet beim Start zudem auf die ersten Samples (max. 15 s, abbrechbar mit Q/ESC/0), bevor die erste Tabelle erscheint. Ist eine Metrik unterstützt, aber aktuell stumm, zeigt die Tabelle `0.0*` mit der Legende `* supported, currently no sample`; im JSON bleibt der Wert `null`, die Flags `temperatureCSupported`/`powerWSupported`/`utilizationPercentSupported` markieren die Unterstütztung. Die `0.0*`-Markierung erscheint erst, sobald überhaupt Daten fließen — ohne jegliche Samples bleibt die Anzeige bei `n/a`. Sobald ein echter Messwert eintrifft, hat er Vorrang. Schlägt die Abfrage fehl, bleibt die Anzeige bei `n/a`.
+
+Die angezeigten Werte sind arithmetische Mittel über das Mittelungsfenster (`--avg-window-sec`, Standard 5 s); die Rohmetriken im JSON-Export bleiben ungemittelt. Zusätzlich zu Watt und Utilization zeigt die Tabelle kumulative Werte seit Beobachtungsstart: `Energy [Wh]` (trapezförmig aus der Domain-Leistung integriert) direkt nach `Pwr [W]` und `Util start [%]` (zeitgewichteter Mittelwert) direkt nach `Util [%]`. Im JSON heißen die Felder `energyWh` und `utilizationSinceStartPercent`.
+
 XPU-Datensätze werden anhand des Gerätenamens als NPU oder GPU klassifiziert. Eindeutige 3D-/Copy-/Video-Metriken gelten als GPU. Nicht eindeutig zuordenbare Compute-/Neural-Geräte bleiben im Raw-Export unter `domain: "other"`, statt fehlerhaft als NPU oder GPU zu erscheinen.
+
+Frequenzen erscheinen in der Spalte `Freq [MHz]` als `Mean/Max` über die Serien der Domain: `cpu-frequency-continuous` für die CPU (Mean und Maximum über die Kerne) und `NPU-FREQ` für die NPU. Im JSON heißen die Felder `frequencyMHzMean` und `frequencyMHzMax`.
 
 Serien werden nach 15 Sekunden ohne Aktualisierung aus der Summary entfernt und bei neuen Callback-Daten auch aus dem Speicher gelöscht. Die UTL-Sampling-Intervalle sind laut Intel-Dokumentation Mindestintervalle, keine garantierten festen Perioden.
 
 ### Panther-Lake-Grenzen
 
-Die Intel-Matrix listet für Panther Lake unter anderem `pkg-pwr`, `npu-pwr`, `vccia-pwr`, `vccgt-pwr`, `core-temp` und `soc-temp`. Eine dedizierte integrierte GPU-Temperatur oder NPU-Temperatur ist dort nicht aufgeführt; diese Felder bleiben daher typischerweise `null`. `dgfx-pwr` und `dgfx-temp` betreffen diskrete GPUs und sind für Panther Lake selbst nicht als unterstützt markiert.
+Die Intel-Matrix listet für Panther Lake unter anderem `pkg-pwr`, `npu-pwr`, `vccia-pwr`, `vccgt-pwr`, `core-temp` und `soc-temp`. Eine dedizierte integrierte GPU-Temperatur oder NPU-Temperatur ist dort nicht aufgeführt; diese Felder bleiben daher typischerweise `null`. Die Konfiguration fordert neben `dgfx-temp` auch `igfx-temp` und `gpu-temp` an, damit Plattformen, die eine GPU-Temperatur anbieten, sie auch liefern. `dgfx-pwr` und `dgfx-temp` betreffen diskrete GPUs und sind für Panther Lake selbst nicht als unterstützt markiert.
 
 Verbindlich ist immer die Ausgabe von `capabilities` auf dem Zielsystem. Treiber, BIOS, Virtualisierung und Windows-Sicherheitsfunktionen wie HVCI/VBS können einzelne Messgrößen zusätzlich einschränken.
+
+Die `capabilities`-Ausgabe eines Panther-Lake-Systems mit UTL 0.4.0 listet als Temperatur-Capabilities ausschließlich `core-temp` und `soc-temp`; GPU- und NPU-Temperaturen sind dort nicht verfügbar. Auch `dram-pwr` und PCIe-Metriken fehlen in der Liste — vorhanden sind stattdessen Bandbreiten-Metriken (`ddr-bw`, `dram_reads_MB`, `dram_writes_MB`, `bandwidth_utilization_MB/s`, `npu-bw`), die bislang nur im Raw-Export erscheinen. Frequenzen liefert das System über `cpu-frequency-continuous` und `NPU-FREQ`.
 
 ## Enabler und Komponenten
 

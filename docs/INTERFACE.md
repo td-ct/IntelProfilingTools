@@ -77,10 +77,20 @@ Die tatsächliche Ausgabe ist kompakt und beendet mit genau einem Newline pro Sn
 | `domains.*.temperatureC` | Domain-Temperatur in °C oder `null` |
 | `domains.*.powerW` | Domain-Leistung in Watt oder `null` |
 | `domains.*.utilizationPercent` | Auslastung von 0 bis 100 oder `null` |
+| `domains.*.temperatureCSupported` | `true`, wenn die Temperatur-Capability laut `utlGetCapabilities` unterstützt wird |
+| `domains.*.powerWSupported` | `true`, wenn die Leistungs-Capability laut `utlGetCapabilities` unterstützt wird |
+| `domains.*.utilizationPercentSupported` | `true`, wenn die Auslastungs-Capability laut `utlGetCapabilities` unterstützt wird |
+| `domains.*.energyWh` | Kumulierte Energie seit Beobachtungsstart in Wattstunden oder `null` |
+| `domains.*.utilizationSinceStartPercent` | Zeitgewichtete mittlere Auslastung seit Beobachtungsstart in Prozent oder `null` |
+| `domains.*.frequencyMHzMean` | Mittlere Frequenz der Domain-Serien in MHz oder `null` |
+| `domains.*.frequencyMHzMax` | Maximale Frequenz der Domain-Serien in MHz oder `null` |
+| `domains.*.frequencyMHzSupported` | `true`, wenn eine Frequenz-Capability laut `utlGetCapabilities` unterstützt wird |
 | `metrics` | Aktuelle, noch nicht abgelaufene Rohserien einschließlich nicht eindeutig zuordenbarer `other`-Metriken |
-| `warnings` | Laufzeit-, Callback- und Pipe-Warnungen; fehlende Warnungen bedeuten nicht, dass jeder Sensor vorhanden ist |
+| `warnings` | Laufzeit-, Callback-, Pipe- und Einheiten-Warnungen (unbekannte UTL-Einheiten); fehlende Warnungen bedeuten nicht, dass jeder Sensor vorhanden ist |
 
 `null` bedeutet „aktuell nicht verfügbar“, nicht 0. Das kann fehlende Hardware, Treiberrechte, eine nicht unterstützte Capability oder eine seit mehr als 15 Sekunden nicht aktualisierte Serie bedeuten.
+
+Die Domain-Summen (`temperatureC`, `powerW`, `utilizationPercent`) sind auf °C, Watt und Prozent normalisiert: Die von UTL gemeldete `unit` wird dabei ausgewertet (z. B. `mW` → W, `ratio` → %). Unbekannte Einheiten werden unverändert übernommen und einmalig als Warning gemeldet. Die Rohmetriken unter `metrics` bleiben dagegen unverändert mit Originalwert und Originaleinheit. Ist ein Domain-Wert `null`, aber das zugehörige `supported`-Flag `true`, wird die Capability unterstützt, lieferte aber zuletzt kein Sample (z. B. im Idle); die CLI-Tabelle zeigt in dem Fall `0.0*` statt `n/a`.
 
 ### Rohmetriken
 
@@ -91,7 +101,7 @@ Die tatsächliche Ausgabe ist kompakt und beendet mit genau einem Newline pro Sn
 | `kind` | `power`, `temperature`, `utilization` oder `other` |
 | `device` | Von UTL gemeldeter Device-/Entity-Name |
 | `descriptor` | Engine oder weitere UTL-Differenzierung, beispielsweise `Compute` |
-| `unit` | Von UTL gemeldete Einheit |
+| `unit` | Von UTL gemeldete Einheit (Rohwert, siehe Normalisierung oben) |
 | `value` | Numerischer Messwert; nicht finite Werte werden als `null` exportiert |
 | `pid` | Prozess-ID bei prozessbezogenen XPU-Daten, sonst `null` |
 | `processName` | Prozessname, sofern geliefert, sonst `null` |
